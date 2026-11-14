@@ -30,6 +30,7 @@ import {
   BookOpen,
   Check,
   X,
+  Clock,
 } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
@@ -42,6 +43,7 @@ const schema = z.object({
   image: z.string().min(1, 'Media (image or video) is required'),
   media_type: z.enum(['image', 'video']),
   booklet_ids: z.array(z.string()).min(1, 'Select at least one booklet for this banner'),
+  timer: z.coerce.number().int().min(0).default(5),
   priority: z.coerce.number().int().min(0),
   status: z.enum(['active', 'inactive']),
   redirect_type: z.string().optional(),
@@ -55,6 +57,7 @@ function BannerForm({ defaultValues, booklets = [], onSubmit, loading }) {
       image: defaultValues?.image ?? '',
       media_type: defaultValues?.mediaType ?? (isVideoUrl(defaultValues?.image) ? 'video' : 'image'),
       booklet_ids: defaultValues?.bannerBooklets?.map((bb) => bb.bookletId || bb.booklet?.id).filter(Boolean) ?? [],
+      timer: defaultValues?.timer ?? 5,
       priority: defaultValues?.priority ?? 0,
       status: defaultValues?.status ?? 'active',
     },
@@ -177,11 +180,20 @@ function BannerForm({ defaultValues, booklets = [], onSubmit, loading }) {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-2">
+          <Label className="flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5 text-primary" />
+            Timer (Sec)
+          </Label>
+          <Input {...register('timer')} type="number" placeholder="5" min="0" />
+          <p className="text-[10px] text-muted-foreground">Close delay (e.g. 5, 8, 10s)</p>
+        </div>
+
         <div className="space-y-2">
           <Label>Priority</Label>
           <Input {...register('priority')} type="number" placeholder="0" min="0" />
-          <p className="text-[10px] text-muted-foreground">Higher number = higher priority</p>
+          <p className="text-[10px] text-muted-foreground">Higher = top priority</p>
         </div>
 
         <div className="space-y-2">
