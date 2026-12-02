@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -6,6 +6,8 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { getOffers, createOffer, updateOffer, deleteOffer } from '@/api/offers'
 import { getPlaces } from '@/api/places'
+import { getBooklets } from '@/api/booklets'
+import { getAddOns } from '@/api/addons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -30,26 +32,58 @@ const schema = z.object({
   timing: z.string().optional(),
   place_id: z.string().min(1, 'Place is required'),
   offer_type: z.enum(['booklet', 'add_on', 'both']),
+  target_booklet_id: z.string().optional(),
+  target_add_on_id: z.string().optional(),
   status: z.enum(['active', 'inactive']),
   terms_and_conditions: z.string().optional(),
   popularity: z.coerce.number().int().min(0).optional(),
 })
 
-function OfferForm({ defaultValues, places, onSubmit, loading }) {
+function OfferForm({ defaultValues, places, booklets, addOns, onSubmit, loading }) {
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
-      offer_type: defaultValues?.offerType ?? defaultValues?.offer_type ?? 'add_on',
       status: 'active',
       popularity: 0,
       ...defaultValues,
+      offer_type: defaultValues?.offerType ?? defaultValues?.offer_type ?? 'add_on',
       place_id: defaultValues?.placeId ?? defaultValues?.place_id ?? '',
+      target_booklet_id: defaultValues?.bookletOffers?.[0]?.bookletId ?? '__auto__',
+      target_add_on_id: defaultValues?.addOnOffers?.[0]?.addOnId ?? '__auto__',
       terms_and_conditions: defaultValues?.termsAndConditions ?? defaultValues?.terms_and_conditions ?? '',
     },
   })
   const status = watch('status')
   const offer_type = watch('offer_type')
   const place_id = watch('place_id')
+  const target_booklet_id = watch('target_booklet_id')
+  const target_add_on_id = watch('target_add_on_id')
+
+  const placeCityIds = useMemo(() => {
+    const selectedPlace = places.find((p) => String(p.id) === String(place_id))
+    if (!selectedPlace) return new Set()
+    return new Set([
+      ...(selectedPlace.cityId ? [String(selectedPlace.cityId)] : []),
+      ...(selectedPlace.cities ?? []).map((c) => String(c.id)),
+      ...(selectedPlace.placeCities ?? []).map((pc) => String(pc.cityId)),
+    ])
+  }, [places, place_id])
+
+  const sortedBooklets = useMemo(() => {
+    return [...booklets].sort((a, b) => {
+      const aMatch = placeCityIds.has(String(a.cityId)) ? 0 : 1
+      const bMatch = placeCityIds.has(String(b.cityId)) ? 0 : 1
+      return aMatch - bMatch
+    })
+  }, [booklets, placeCityIds])
+
+  const sortedAddOns = useMemo(() => {
+    return [...addOns].sort((a, b) => {
+      const aMatch = placeCityIds.has(String(a.cityId)) ? 0 : 1
+      const bMatch = placeCityIds.has(String(b.cityId)) ? 0 : 1
+      return aMatch - bMatch
+    })
+  }, [addOns, placeCityIds])
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -96,6 +130,38 @@ function OfferForm({ defaultValues, places, onSubmit, loading }) {
           </SelectContent>
         </Select>
       </div>
+      {(offer_type === 'booklet' || offer_type === 'both') && (
+        <div className="space-y-2">
+          <Label>Booklet</Label>
+          <Select value={target_booklet_id} onValueChange={(v) => setValue('target_booklet_id', v)}>
+            <SelectTrigger><SelectValue placeholder="Auto (Match city's Booklet)" /></SelectTrigger>
+            <SelectContent className="max-h-60 overflow-y-auto">
+              <SelectItem value="__auto__">Auto (Match place/city Booklet)</SelectItem>
+              {sortedBooklets.map((b) => (
+                <SelectItem key={b.id} value={String(b.id)}>
+                  {b.city?.name ? `[${b.city.name}] ` : ''}{b.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {(offer_type === 'add_on' || offer_type === 'both') && (
+        <div className="space-y-2">
+          <Label>Add-On Package</Label>
+          <Select value={target_add_on_id} onValueChange={(v) => setValue('target_add_on_id', v)}>
+            <SelectTrigger><SelectValue placeholder="Auto (Match / Create city Add-On)" /></SelectTrigger>
+            <SelectContent className="max-h-60 overflow-y-auto">
+              <SelectItem value="__auto__">Auto (Match / Create city Add-On)</SelectItem>
+              {sortedAddOns.map((a) => (
+                <SelectItem key={a.id} value={String(a.id)}>
+                  {a.city?.name ? `[${a.city.name}] ` : ''}{a.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       {offer_type !== 'booklet' && (
         <div className="space-y-2">
           <Label>Popularity</Label>
@@ -130,29 +196,51 @@ export default function Offers() {
 
   const { data, isLoading } = useQuery({ queryKey: ['offers'], queryFn: () => getOffers() })
   const { data: placesData } = useQuery({ queryKey: ['places'], queryFn: () => getPlaces() })
+  const { data: bookletsData } = useQuery({ queryKey: ['booklets'], queryFn: () => getBooklets() })
+  const { data: addOnsData } = useQuery({ queryKey: ['add-ons'], queryFn: () => getAddOns() })
   const offers = data?.data ?? []
   const places = placesData?.data ?? []
+  const booklets = bookletsData?.data ?? []
+  const addOns = addOnsData?.data ?? []
   const paginated = usePaginatedList(offers, { searchKeys: ['title', 'place.name'] })
+
+  const invalidateRelated = () => {
+    qc.invalidateQueries({ queryKey: ['offers'] })
+    qc.invalidateQueries({ queryKey: ['booklets'] })
+    qc.invalidateQueries({ queryKey: ['booklet'] })
+    qc.invalidateQueries({ queryKey: ['booklet-places'] })
+    qc.invalidateQueries({ queryKey: ['add-ons'] })
+    qc.invalidateQueries({ queryKey: ['addon'] })
+  }
 
   const createMut = useMutation({
     mutationFn: createOffer,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['offers'] }); setSheetOpen(false); toast.success('Offer created') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => { invalidateRelated(); setSheetOpen(false); toast.success('Offer created') },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const updateMut = useMutation({
     mutationFn: ({ id, data }) => updateOffer(id, data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['offers'] }); setSheetOpen(false); toast.success('Offer updated') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => {
+      invalidateRelated()
+      setSheetOpen(false)
+      toast.success('Offer updated')
+    },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const deleteMut = useMutation({
     mutationFn: deleteOffer,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['offers'] }); setDeleteTarget(null); toast.success('Offer deleted') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => { invalidateRelated(); setDeleteTarget(null); toast.success('Offer deleted') },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
 
   const handleSubmit = (values) => {
-    if (editing) updateMut.mutate({ id: editing.id, data: values })
-    else createMut.mutate(values)
+    const payload = {
+      ...values,
+      target_booklet_id: values.target_booklet_id && values.target_booklet_id !== '__auto__' ? values.target_booklet_id : undefined,
+      target_add_on_id: values.target_add_on_id && values.target_add_on_id !== '__auto__' ? values.target_add_on_id : undefined,
+    }
+    if (editing) updateMut.mutate({ id: editing.id, data: payload })
+    else createMut.mutate(payload)
   }
 
   return (
@@ -192,7 +280,17 @@ export default function Offers() {
                   <TableCell className="font-medium max-w-48 truncate">{o.title}</TableCell>
                   <TableCell className="text-sm">{o.place?.name ?? '—'}</TableCell>
                   <TableCell>₹{o.price}</TableCell>
-                  <TableCell className="text-sm capitalize">{o.offerType?.replace(/_/g, ' ') ?? '—'}</TableCell>
+                  <TableCell>
+                    <div className="text-sm capitalize">{o.offerType?.replace(/_/g, ' ') ?? '—'}</div>
+                    {((o.bookletOffers?.length > 0) || (o.addOnOffers?.length > 0)) && (
+                      <div className="text-xs text-muted-foreground max-w-44 truncate">
+                        {[
+                          ...(o.bookletOffers ?? []).map((bo) => bo.booklet?.title).filter(Boolean),
+                          ...(o.addOnOffers ?? []).map((ao) => ao.addOn?.title).filter(Boolean),
+                        ].join(', ')}
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell><StatusBadge status={o.status} /></TableCell>
                   <TableCell>
                     <DropdownMenu>
@@ -219,7 +317,15 @@ export default function Offers() {
         <SheetContent className="overflow-y-auto">
           <SheetHeader><SheetTitle>{editing ? 'Edit Offer' : 'Add Offer'}</SheetTitle></SheetHeader>
           <div className="px-4 pb-2">
-            <OfferForm key={editing?.id ?? 'new'} defaultValues={editing} places={places} onSubmit={handleSubmit} loading={createMut.isPending || updateMut.isPending} />
+            <OfferForm
+              key={editing?.id ?? 'new'}
+              defaultValues={editing}
+              places={places}
+              booklets={booklets}
+              addOns={addOns}
+              onSubmit={handleSubmit}
+              loading={createMut.isPending || updateMut.isPending}
+            />
           </div>
         </SheetContent>
       </Sheet>

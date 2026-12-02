@@ -29,13 +29,14 @@ import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { MoreHorizontal, Plus, Pencil, Trash2, Loader2, List, X, ArrowUpDown, MapPin, Store } from 'lucide-react'
+import { MoreHorizontal, Plus, Pencil, Trash2, Loader2, List, X, ArrowUpDown, MapPin, Store, ArrowRightLeft } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
 import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import ImageUpload from '@/components/shared/ImageUpload'
 import SearchInput from '@/components/shared/SearchInput'
 import DataPagination from '@/components/shared/DataPagination'
+import MoveToBookletDialog from '@/components/shared/MoveToBookletDialog'
 import { usePaginatedList } from '@/hooks/usePaginatedList'
 
 const schema = z.object({
@@ -172,6 +173,7 @@ function OffersDialog({ booklet, open, onOpenChange }) {
   const [selectedOffer, setSelectedOffer] = useState('')
   const [selectedQuantity, setSelectedQuantity] = useState('1')
   const [removeTarget, setRemoveTarget] = useState(null)
+  const [moveTarget, setMoveTarget] = useState(null)
 
   const { data: bookletData, isLoading } = useQuery({
     queryKey: ['booklet', booklet?.id],
@@ -188,20 +190,39 @@ function OffersDialog({ booklet, open, onOpenChange }) {
   const linkedBookletOffers = bookletData?.data?.bookletOffers ?? []
   const allOffers = allOffersData?.data ?? []
   const linkedIds = new Set(linkedBookletOffers.map((bo) => String(bo.offer.id)))
-  const unlinked = allOffers.filter((o) =>
-    (o.offerType === 'booklet' || o.offerType === 'both') &&
-    !linkedIds.has(String(o.id))
-  )
+  const unlinked = allOffers
+    .filter((o) => !linkedIds.has(String(o.id)))
+    .sort((a, b) => {
+      const aAddOn = a.offerType === 'add_on' ? 1 : 0
+      const bAddOn = b.offerType === 'add_on' ? 1 : 0
+      return aAddOn - bAddOn
+    })
 
   const addMut = useMutation({
     mutationFn: ({ booklet_id, offer_id, quantity }) => addOfferToBooklet(booklet_id, offer_id, quantity),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['booklet', booklet.id] }); setSelectedOffer(''); setSelectedQuantity('1'); toast.success('Offer added') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['booklet', booklet.id] })
+      qc.invalidateQueries({ queryKey: ['booklet-places', booklet.id] })
+      qc.invalidateQueries({ queryKey: ['booklets'] })
+      qc.invalidateQueries({ queryKey: ['offers'] })
+      qc.invalidateQueries({ queryKey: ['add-ons'] })
+      qc.invalidateQueries({ queryKey: ['addon'] })
+      setSelectedOffer('')
+      setSelectedQuantity('1')
+      toast.success('Offer added to booklet')
+    },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const removeMut = useMutation({
     mutationFn: ({ booklet_id, offer_id }) => removeOfferFromBooklet(booklet_id, offer_id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['booklet', booklet.id] }); setRemoveTarget(null); toast.success('Offer removed') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['booklet', booklet.id] })
+      qc.invalidateQueries({ queryKey: ['booklet-places', booklet.id] })
+      qc.invalidateQueries({ queryKey: ['booklets'] })
+      setRemoveTarget(null)
+      toast.success('Offer removed')
+    },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const visibilityMut = useMutation({
     mutationFn: ({ booklet_id, offer_id, hidden_for_new_users }) => setBookletOfferVisibility(booklet_id, offer_id, hidden_for_new_users),
@@ -234,7 +255,7 @@ function OffersDialog({ booklet, open, onOpenChange }) {
             <SelectContent className="max-h-60 overflow-y-auto">
               {unlinked.map((o) => (
                 <SelectItem key={o.id} value={String(o.id)}>
-                  {o.place?.name ? `[${o.place.name}] ` : ''}{o.title}
+                  {o.place?.name ? `[${o.place.name}] ` : ''}{o.title}{o.offerType === 'add_on' ? ' (Move from Add-On)' : ''}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -340,9 +361,20 @@ function OffersDialog({ booklet, open, onOpenChange }) {
                       </Tooltip>
                     </TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" onClick={() => setRemoveTarget(bo)}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
+                      <div className="flex items-center gap-1 justify-end">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1 text-xs"
+                          onClick={() => setMoveTarget({ offer: bo.offer, quantity: bo.quantity ?? 1 })}
+                        >
+                          <ArrowRightLeft className="h-3.5 w-3.5" />
+                          Move to Add-On
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => setRemoveTarget(bo)}>
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -352,6 +384,15 @@ function OffersDialog({ booklet, open, onOpenChange }) {
         </div>
       </DialogContent>
     </Dialog>
+    <MoveToBookletDialog
+      targetType="add_on"
+      offer={moveTarget?.offer}
+      sourceBookletId={booklet?.id}
+      sourceCityId={cityId}
+      initialQuantity={moveTarget?.quantity ?? 1}
+      open={!!moveTarget}
+      onOpenChange={(v) => !v && setMoveTarget(null)}
+    />
     <ConfirmDialog
       open={!!removeTarget}
       onOpenChange={(v) => !v && setRemoveTarget(null)}
