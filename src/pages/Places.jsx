@@ -171,20 +171,30 @@ export default function Places() {
   const cities = citiesData?.data ?? []
   const paginated = usePaginatedList(places, { searchKeys: ['name', 'address', 'city.name', 'category.name'] })
 
+  const invalidateRelated = () => {
+    qc.invalidateQueries({ queryKey: ['places'] })
+    qc.invalidateQueries({ queryKey: ['booklets'] })
+    qc.invalidateQueries({ queryKey: ['booklet'] })
+    qc.invalidateQueries({ queryKey: ['booklet-places'] })
+    qc.invalidateQueries({ queryKey: ['add-ons'] })
+    qc.invalidateQueries({ queryKey: ['addon'] })
+    qc.invalidateQueries({ queryKey: ['offers'] })
+  }
+
   const createMut = useMutation({
     mutationFn: createPlace,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['places'] }); setSheetOpen(false); toast.success('Place created') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => { invalidateRelated(); setSheetOpen(false); toast.success('Place created') },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const updateMut = useMutation({
     mutationFn: ({ id, data }) => updatePlace(id, data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['places'] }); setSheetOpen(false); toast.success('Place updated') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => { invalidateRelated(); setSheetOpen(false); toast.success('Place updated') },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
   const deleteMut = useMutation({
     mutationFn: deletePlace,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['places'] }); setDeleteTarget(null); toast.success('Place deleted') },
-    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
+    onSuccess: () => { invalidateRelated(); setDeleteTarget(null); toast.success('Place deleted') },
+    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
   })
 
   const handleSubmit = (values) => {
