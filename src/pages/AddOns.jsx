@@ -19,14 +19,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { MoreHorizontal, Plus, Pencil, Trash2, Loader2, List, X, ArrowRightLeft } from 'lucide-react'
+import { MoreHorizontal, Plus, Pencil, Trash2, Loader2, List, X } from 'lucide-react'
 import PageHeader from '@/components/shared/PageHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
 import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import ImageUpload from '@/components/shared/ImageUpload'
 import SearchInput from '@/components/shared/SearchInput'
 import DataPagination from '@/components/shared/DataPagination'
-import MoveToBookletDialog from '@/components/shared/MoveToBookletDialog'
 import { usePaginatedList } from '@/hooks/usePaginatedList'
 
 const schema = z.object({
@@ -147,7 +146,6 @@ function OffersDialog({ addOn, open, onOpenChange }) {
   const qc = useQueryClient()
   const [selectedOffer, setSelectedOffer] = useState('')
   const [selectedQuantity, setSelectedQuantity] = useState('1')
-  const [moveTarget, setMoveTarget] = useState(null)
 
   const { data: addOnData, isLoading } = useQuery({
     queryKey: ['addon', addOn?.id],
@@ -164,37 +162,23 @@ function OffersDialog({ addOn, open, onOpenChange }) {
   const linkedAddOnOffers = addOnData?.data?.addOnOffers ?? []
   const allOffers = allOffersData?.data ?? []
   const linkedIds = new Set(linkedAddOnOffers.map((ao) => String(ao.offer.id)))
-  const unlinked = allOffers
-    .filter((o) => !linkedIds.has(String(o.id)))
-    .sort((a, b) => {
-      const aBooklet = a.offerType === 'booklet' ? 1 : 0
-      const bBooklet = b.offerType === 'booklet' ? 1 : 0
-      return aBooklet - bBooklet
-    })
+  const unlinked = allOffers.filter((o) =>
+    (o.offerType === 'add_on' || o.offerType === 'both') &&
+    !linkedIds.has(String(o.id))
+  )
 
   const addMut = useMutation({
     mutationFn: ({ add_on_id, offer_id, quantity }) => addOfferToAddOn(add_on_id, offer_id, quantity),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['addon', addOn.id] })
-      qc.invalidateQueries({ queryKey: ['add-ons'] })
-      qc.invalidateQueries({ queryKey: ['booklets'] })
-      qc.invalidateQueries({ queryKey: ['booklet'] })
-      qc.invalidateQueries({ queryKey: ['booklet-places'] })
-      qc.invalidateQueries({ queryKey: ['offers'] })
-      setSelectedOffer('')
-      setSelectedQuantity('1')
-      toast.success('Offer added to add-on')
-    },
-    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['addon', addOn.id] }); setSelectedOffer(''); setSelectedQuantity('1'); toast.success('Offer added') },
+    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
   })
   const removeMut = useMutation({
     mutationFn: ({ add_on_id, offer_id }) => removeOfferFromAddOn(add_on_id, offer_id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['addon', addOn.id] }); qc.invalidateQueries({ queryKey: ['add-ons'] }); toast.success('Offer removed') },
-    onError: (e) => toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed'),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['addon', addOn.id] }); toast.success('Offer removed') },
+    onError: (e) => toast.error(e.response?.data?.message || 'Failed'),
   })
 
   return (
-    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[85vw] max-w-[85vw] sm:max-w-[85vw] max-h-[85vh] flex flex-col">
         <DialogHeader><DialogTitle>Manage Offers — {addOn?.title}</DialogTitle></DialogHeader>
@@ -204,7 +188,7 @@ function OffersDialog({ addOn, open, onOpenChange }) {
             <SelectContent className="max-h-60 overflow-y-auto">
               {unlinked.map((o) => (
                 <SelectItem key={o.id} value={String(o.id)}>
-                  {o.place?.name ? `[${o.place.name}] ` : ''}{o.title}{o.offerType === 'booklet' ? ' (Move from Booklet)' : ''}
+                  {o.place?.name ? `[${o.place.name}] ` : ''}{o.title}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -261,20 +245,9 @@ function OffersDialog({ addOn, open, onOpenChange }) {
                       </Select>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1 justify-end">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 gap-1 text-xs"
-                          onClick={() => setMoveTarget({ offer: ao.offer, quantity: ao.quantity ?? 1 })}
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5" />
-                          Move to Booklet
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => removeMut.mutate({ add_on_id: addOn.id, offer_id: ao.offer.id })}>
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
+                      <Button variant="ghost" size="icon" onClick={() => removeMut.mutate({ add_on_id: addOn.id, offer_id: ao.offer.id })}>
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))
@@ -284,15 +257,6 @@ function OffersDialog({ addOn, open, onOpenChange }) {
         </div>
       </DialogContent>
     </Dialog>
-    <MoveToBookletDialog
-      offer={moveTarget?.offer}
-      sourceAddOnId={addOn?.id}
-      sourceCityId={cityId}
-      initialQuantity={moveTarget?.quantity ?? 1}
-      open={!!moveTarget}
-      onOpenChange={(v) => !v && setMoveTarget(null)}
-    />
-    </>
   )
 }
 
