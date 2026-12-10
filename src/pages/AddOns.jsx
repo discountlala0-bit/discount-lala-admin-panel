@@ -229,7 +229,9 @@ function OffersDialog({ addOn, open, onOpenChange }) {
               ) : (
                 linkedAddOnOffers.map((ao) => (
                   <TableRow key={ao.offer.id}>
-                    <TableCell>{ao.offer.title}</TableCell>
+                    <TableCell>
+                      {ao.offer.place?.name ? `[${ao.offer.place.name}] ` : ''}{ao.offer.title}
+                    </TableCell>
                     <TableCell>₹{ao.offer.price}</TableCell>
                     <TableCell>
                       <Select

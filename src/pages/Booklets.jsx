@@ -280,7 +280,9 @@ function OffersDialog({ booklet, open, onOpenChange }) {
                   <TableRow key={bo.offer.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        {bo.offer.title}
+                        <span>
+                          {bo.offer.place?.name ? `[${bo.offer.place.name}] ` : ''}{bo.offer.title}
+                        </span>
                         {bo.hiddenForNewUsers && <Badge variant="secondary">Hidden</Badge>}
                       </div>
                     </TableCell>
