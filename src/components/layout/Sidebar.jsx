@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import {
   LayoutDashboard, MapPin, Tag, Store, Gift, BookOpen,
   PlusSquare, Image, ShoppingBag, Users, Truck,
-  DollarSign, Ticket, Share2, ChevronLeft, FileText, ShieldCheck,
+  DollarSign, Ticket, CheckCircle2, Share2, ChevronLeft, FileText, ShieldCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -33,6 +33,7 @@ const navGroups = [
     items: [
       { to: '/orders', icon: ShoppingBag, label: 'Orders' },
       { to: '/coupons', icon: Ticket, label: 'Coupons' },
+      { to: '/redeemed-coupons', icon: CheckCircle2, label: 'Redeemed Coupons' },
       { to: '/referrals', icon: Share2, label: 'Referrals' },
     ],
   },

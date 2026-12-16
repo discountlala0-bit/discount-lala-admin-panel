@@ -22,6 +22,7 @@ import Distributors from '@/pages/Distributors'
 import DistributorDetail from '@/pages/DistributorDetail'
 import DistributorUsage from '@/pages/DistributorUsage'
 import Coupons from '@/pages/Coupons'
+import RedeemedCoupons from '@/pages/RedeemedCoupons'
 import Referrals from '@/pages/Referrals'
 import TermsAndConditions from '@/pages/TermsAndConditions'
 import PrivacyPolicy from '@/pages/PrivacyPolicy'
@@ -54,6 +55,7 @@ export default function App() {
                   <Route path="distributors/:id" element={<DistributorDetail />} />
                   <Route path="distributor-usage" element={<DistributorUsage />} />
                   <Route path="coupons" element={<Coupons />} />
+                  <Route path="redeemed-coupons" element={<RedeemedCoupons />} />
                   <Route path="referrals" element={<Referrals />} />
                   <Route path="terms-and-conditions" element={<TermsAndConditions />} />
                   <Route path="privacy-policy" element={<PrivacyPolicy />} />
